@@ -1,0 +1,16 @@
+services:
+  anvil:
+    build:
+      context: .
+      pull: true
+    init: true
+    ports:
+      - "127.0.0.1:8545:8545"
+    volumes:
+      - ../smart_contracts:/workspace/smart_contracts:ro
+    healthcheck:
+      test: ["CMD", "cast", "chain-id", "--rpc-url", "http://127.0.0.1:8545"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
