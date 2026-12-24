@@ -20,6 +20,34 @@ Each scenario is a Foundry project under `smart_contracts/`, with a `foundry.tom
 
 The `default` project contains an `Echo` contract initialized with `Hello World!`. Anyone can update its text with `setText(string)` and read it with `echo()`. Updates emit a `TextUpdated` event. When this project is deployed, the script prints ready-to-use commands for reading and changing the text.
 
+The `undergassing` project models relayed refunds. A claimant funds a request to a recipient contract, then a relayer processes it with a caller-selected gas allowance. The vulnerable implementation marks the request processed before attempting the payout and keeps that state when the recipient runs out of gas. A second relayer therefore cannot retry the unpaid request. The deployment script prints the scenario-specific commands and uses local test accounts only.
+
+## Theoretical Study of Vulnerabilities
+
+### Insufficient Gas / Undergassing
+
+Undergassing occurs when an actor supplies insufficient gas to an operation and the application handles its failure incorrectly. The security impact depends on whether the failed operation leaves a lasting effect, such as consuming a request that was never fulfilled.
+
+A transaction can contain several calls between contracts. An external call can run out of gas while its caller still has enough gas to continue. Low-level calls report failure through a boolean result, which the caller must handle. EIP-150 limits the gas forwarded to a call and can leave gas available in the caller after the callee fails. See the [Solidity error-handling documentation](https://docs.soliditylang.org/en/latest/control-structures.html#error-handling-assert-require-revert-and-exceptions) and [EIP-150](https://eips.ethereum.org/EIPS/eip-150).
+
+#### Conditions and Root Cause
+
+The vulnerable design combines control over the gas supplied to an external call with incorrect handling of a failed call. In this project, a relayer chooses the forwarded gas allowance, and the gateway keeps the request marked as processed even when the payment fails. The defect is the persistence of that processed state without a successful payment. A transaction that simply runs out of gas and rolls back the application's changes does not by itself demonstrate this vulnerability.
+
+#### Refund Scenario
+
+A claimant funds a refund request addressed to a recipient contract. Relayers can submit the request on the claimant's behalf. The recipient records received funds in storage, which requires gas.
+
+The vulnerable gateway marks the request as processed and then attempts the payment. If the recipient receives insufficient gas, its execution fails and the payment is rolled back. The gateway records the failed result but still completes its own execution. The resulting state is `processed = true` and `paid = false`.
+
+A second relayer subsequently encounters an already processed request and cannot retry the payment. The unpaid funds remain in the gateway, and the example provides no recovery function. This produces a denial of service for that refund and an inconsistency between the request's completion status and the actual payment. Other requests can remain usable.
+
+#### Remediation
+
+The reference file [SAFE_UndergassingClaims.sol](smart_contracts/undergassing/src/SAFE_UndergassingClaims.sol) checks the payment result and reverts when it fails. The unsuccessful attempt leaves the request available for another relayer. A successful payment marks the request as processed. The deployment target continues to select the vulnerable contract.
+
+The intended properties are that a failed payment preserves the ability to retry, a successful request cannot be paid twice, and the recorded state agrees with the payment outcome. These properties require automated tests before the remediation is considered validated. The reference addresses undergassing only. Its external-call ordering also requires reentrancy protection before use with arbitrary recipient contracts.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).

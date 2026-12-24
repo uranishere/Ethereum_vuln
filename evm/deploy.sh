@@ -203,6 +203,25 @@ show_results() {
         printf '%q ' "${prefix[@]}" cast send "$ADDRESS" 'setText(string)' 'Hello ENSIAS!' --rpc-url "$RPC_URL" --from "$SENDER" --unlocked
         printf '\n'
     fi
+    if [[ "$SCENARIO" == undergassing && "$TARGET" == src/UndergassingClaims.sol:UndergassingClaims ]]; then
+        local claim_id='0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+        local recipient_address
+        recipient_address="$(container cast call "$ADDRESS" 'testRecipient()(address)' --rpc-url "$RPC_URL")"
+        printf '\nUndergassing scenario. Save this shell function in the terminal used for testing:\n'
+        printf 'claim_id=%s\n' "$claim_id"
+        printf 'gateway=%s\n' "$ADDRESS"
+        printf 'recipient=%s\n' "$recipient_address"
+        printf 'sender=%s\n' "$SENDER"
+        printf 'rpc=%s\n' "$RPC_URL"
+        printf 'create_claim() { sudo docker compose -f %q exec -T --interactive=false anvil cast send "$gateway" '\''createClaim(bytes32,address)'\'' "$claim_id" "$recipient" --value 1ether --rpc-url "$rpc" --from "$sender" --unlocked; }\n' "$COMPOSE_FILE"
+        printf 'process_claim() { sudo docker compose -f %q exec -T --interactive=false anvil cast send "$gateway" '\''processClaim(bytes32,uint256)'\'' "$claim_id" "$1" --rpc-url "$rpc" --from "$2" --unlocked; }\n' "$COMPOSE_FILE"
+        printf '\nCreate a funded claim for the test recipient:\ncreate_claim\n'
+        printf '\nReproduce the low-gas attempt from the first relay account:\nprocess_claim 2300 0x70997970C51812dc3A010C7d01b50e0d17dc79C8\n'
+        printf '\nInspect the claim. The processed field is true and paid is false after the failed payment:\n'
+        printf '%q ' "${prefix[@]}" cast call "$ADDRESS" 'claims(bytes32)((address,uint256,bool,bool))' "$claim_id" --rpc-url "$RPC_URL"
+        printf '\n\nAttempt the same claim from a second relay account. The contract reverts with Claim already processed:\nprocess_claim 100000 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\n'
+        printf '\nThe recipient balance remains unchanged because the first payment failed.\n'
+    fi
 }
 
 wait_for_exit() {
